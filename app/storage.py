@@ -1,24 +1,37 @@
-from typing import Any, Dict
+import json
+from typing import Any, Optional
 from uuid import uuid4
+import redis.asyncio as redis
+from app.config import settings
 from app.logger import logger
 
-tasks_storage: Dict[str, Dict[str, Any]] = {}
+redis_client = redis.from_url(settings.redis_url, decode_responses=True)
 
 
-def create_task() -> str:
+def _task_key(task_id: str) -> str:
+    return f"task:{task_id}"
+
+
+async def create_task() -> str:
     task_id = str(uuid4())
-    tasks_storage[task_id] = {"status": "pending", "result": None}
-    logger.info(f"Task created: {task_id} (status=pending)")
+    data = {"status": "pending", "result": None}
+    await redis_client.set(_task_key(task_id), json.dumps(data), ex=settings.task_ttl)
+    logger.info(f"Task created in Redis: {task_id} (TTL={settings.task_ttl}s)")
     return task_id
 
 
-def update_task(task_id: str, status: str, result: Any = None):
-    if task_id in tasks_storage:
-        tasks_storage[task_id]["status"] = status
+async def update_task(task_id: str, status: str, result: Any = None):
+    key = _task_key(task_id)
+    raw = await redis_client.get(key)
+    if raw:
+        data = json.loads(raw)
+        data["status"] = status
         if result is not None:
-            tasks_storage[task_id]["result"] = result
-        logger.info(f"Task updated: {task_id} -> status={status}, result={result}")
+            data["result"] = result
+        await redis_client.set(key, json.dumps(data), ex=settings.task_ttl)
+        logger.info(f"Task updated in Redis: {task_id} -> status={status}, result={result}")
 
 
-def get_task(task_id: str):
-    return tasks_storage.get(task_id)
+async def get_task(task_id: str) -> Optional[dict]:
+    raw = await redis_client.get(_task_key(task_id))
+    return json.loads(raw) if raw else None

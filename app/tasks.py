@@ -28,17 +28,17 @@ async def long_running_task(task_id: str, input_data: dict, callback_url: str | 
         total_steps = 10
         for step in range(1, total_steps + 1):
             await asyncio.sleep(1)
-            update_task(task_id, "running", {"progress": step, "total": total_steps})
+            await update_task(task_id, "running", {"progress": step, "total": total_steps})
 
         result = {"output": f"Processed {input_data.get('name', 'unknown')}"}
-        update_task(task_id, "completed", result)
+        await update_task(task_id, "completed", result)
         logger.info(f"Task {task_id} completed successfully")
 
         if callback_url:
             await send_callback(callback_url, {"task_id": task_id, "status": "completed", "result": result})
     except Exception as e:
         error_data = {"error": str(e)}
-        update_task(task_id, "error", error_data)
+        await update_task(task_id, "error", error_data)
         logger.error(f"Task {task_id} failed: {e}", exc_info=True)
         if callback_url:
             await send_callback(callback_url, {"task_id": task_id, "status": "error", "result": error_data})
